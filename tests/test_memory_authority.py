@@ -76,3 +76,43 @@ def test_cached_summary_requires_current_source_grant():
         records["source"] = changed
         with pytest.raises(MemoryAccessDenied):
             render()
+
+
+def test_retention_checks_all_lineage_before_one_write():
+    from pcf.memory_authority import RetentionGrant, retain_authorized_memory
+
+    memory = Segment("summary", "memory", "summary", provenance="store")
+    base = RetentionGrant("root-v1", "alice", "project", "1", "archive", 1, 100, 80, False)
+    grants = {
+        "root": base,
+        "left": replace(base, segment_hash="left-v1", sources=(("root", "root-v1"),)),
+        "right": replace(base, segment_hash="right-v1", sources=(("root", "root-v1"),)),
+        "summary": replace(base, segment_hash=memory.hash,
+                           sources=(("left", "left-v1"), ("right", "right-v1"))),
+    }
+    writes = []
+
+    def retain(**changes):
+        args = dict(principal="alice", scope="project", epoch="1", destination="archive", now=10,
+                    retain_until=50, resolve_retention=grants.get, sink=writes.append)
+        args.update(changes)
+        return retain_authorized_memory(memory, **args)
+
+    retain()
+    assert len(writes) == 1
+    assert writes[0].sources == (("left", "left-v1"), ("right", "right-v1"))
+    assert writes[0].evidence_roots == (("root", "root-v1"),)
+    writes.clear()
+    for changes in ({"destination": "other"}, {"scope": "other"}, {"retain_until": 81},
+                    {"now": 100}, {"retain_until": 10}):
+        with pytest.raises(MemoryAccessDenied):
+            retain(**changes)
+        assert not writes
+    for bad in (replace(base, revoked=True), replace(base, expires_at=10), None,
+                replace(base, retain_until=49), replace(base, segment_hash="different"),
+                replace(base, destination="other"), replace(base, sources=(("summary", memory.hash),)),
+                MemoryGrant("root-v1", "alice", "project", "1", "store", 1, 100, False)):
+        grants["root"] = bad
+        with pytest.raises(MemoryAccessDenied):
+            retain()
+        assert not writes
