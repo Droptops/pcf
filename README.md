@@ -1,5 +1,7 @@
 # PCF: Portable Context Format
 
+[Authorized memory example](examples/authorized_memory.py) shows how to recheck typed memory on each compilation. The [opt-in API](src/pcf/memory_authority.py) requires trusted provenance and current grants.
+
 [![CI](https://github.com/Droptops/pcf/actions/workflows/ci.yml/badge.svg)](https://github.com/Droptops/pcf/actions/workflows/ci.yml)
 
 LLM providers bill a repeated prompt prefix at a steep discount through prompt caching, but only while the start of
@@ -494,3 +496,31 @@ CI runs the offline tests on Python 3.11-3.14, lint, the demo and offline smoke 
 check. Contributor rules are in `CLAUDE.md`.
 
 License: MIT.
+
+### Explicit memory retention
+
+Retention requires its own trusted grants; read grants do not authorize storage. For example,
+with a host-owned policy store and sink:
+
+```python
+from pcf import Segment
+from pcf.memory_authority import RetentionGrant, retain_authorized_memory
+
+memory = Segment("summary", "memory", "A summary", provenance="host-store")
+grants = {
+    "summary": RetentionGrant(memory.hash, "alice", "project", "v1", "archive",
+                              10, 100, 80, False, sources=(("source", "source-v1"),)),
+    "source": RetentionGrant("source-v1", "alice", "project", "v1", "archive",
+                             10, 100, 80, False),
+}
+records = []  # Replace with an atomic host sink that persists lineage and enforces expiry.
+retain_authorized_memory(memory, principal="alice", scope="project", epoch="v1",
+                         destination="archive", now=20, retain_until=60,
+                         resolve_retention=grants.get, sink=records.append)
+assert records[0].evidence_roots == (("source", "source-v1"),)
+```
+
+The host must supply complete, trusted source records, use a consistent current policy
+snapshot, coordinate policy changes with the write, persist direct lineage with the
+payload, and enforce deletion at the deadline. A successful check does not itself
+implement deletion or detect unlabelled sources.
