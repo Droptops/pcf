@@ -1,5 +1,7 @@
 # PCF: Portable Context Format
 
+[Authorized memory example](examples/authorized_memory.py) shows how to recheck typed memory on each compilation. The [opt-in API](src/pcf/memory_authority.py) requires trusted provenance and current grants.
+
 [![CI](https://github.com/Droptops/pcf/actions/workflows/ci.yml/badge.svg)](https://github.com/Droptops/pcf/actions/workflows/ci.yml)
 
 LLM providers bill a repeated prompt prefix at a steep discount through prompt caching, but only while the start of
