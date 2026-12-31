@@ -524,3 +524,30 @@ The host must supply complete, trusted source records, use a consistent current 
 snapshot, coordinate policy changes with the write, persist direct lineage with the
 payload, and enforce deletion at the deadline. A successful check does not itself
 implement deletion or detect unlabelled sources.
+
+### Lineage completeness inventory
+
+Both `compile_with_authorized_memory` and `retain_authorized_memory` accept an optional
+trusted `inventory` (`LineageInventory` or a zero-argument loader returning one) stored
+independently of the memory payload and grant records:
+
+```python
+from pcf.memory_authority import LineageInventory, retain_authorized_memory
+
+inventory = LineageInventory(
+    inputs=("summary",),
+    required_roots=(("source", "source-v1"),),
+    parents=(("source", ()), ("summary", ("source",))),
+    content_hashes=(("source", "source-v1"), ("summary", memory.hash)),
+)
+retain_authorized_memory(memory, principal="alice", scope="project", epoch="v1",
+                         destination="archive", now=20, retain_until=60,
+                         resolve_retention=grants.get, sink=records.append,
+                         inventory=inventory)
+```
+
+The host pins the ordered memory inputs separately from their source graph. PCF compares both with the granted lineage before compilation or storage. It rejects omitted or substituted
+parents, extra or missing roots and nodes, stale content hashes, duplicate or ambiguous
+sources and malformed, circular or over-deep inventories. Omitting `inventory` preserves
+prior behavior. As with grants, the host must maintain this inventory independently. The
+check cannot detect unlabelled facts omitted from both memory segments and the inventory.
